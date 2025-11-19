@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>The Enchanted Cave - USDT Edition (TrustWallet WC v2)</title>
+
+  <!-- Ethers UMD -->
+  <script src="https://cdn.ethers.io/lib/ethers-5.7.umd.min.js"></script>
+
+  <!-- WalletConnect v2 Ethereum Provider UMD (muestra QR nativo) -->
+  <script src="https://unpkg.com/@walletconnect/ethereum-provider@2.10.1/dist/index.umd.js"></script>
+
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:'Courier New', monospace; background:linear-gradient(135deg,#0a0a0a 0%,#1a1a2e 100%); color:#fff; overflow:hidden; }
+    #gameContainer { width:100vw; height:100vh; display:flex; flex-direction:column; }
+
+    /* HUD Superior */
+    #topHUD { background:linear-gradient(180deg,rgba(0,0,0,0.95),rgba(0,0,0,0.85)); padding:15px 30px; display:flex; justify-content:space-between; align-items:center; border-bottom:3px solid #ffd700; box-shadow:0 5px 30px rgba(255,215,0,0.3); z-index:100; }
+    #playerStats { display:flex; gap:30px; align-items:center; }
+    .player-avatar { width:60px; height:60px; background:linear-gradient(135deg,#667eea,#764ba2); border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:32px; border:3px solid #ffd700; box-shadow:0 0 20px rgba(255,215,0,0.5); }
+    .stat-group { display:flex; flex-direction:column; gap:8px; }
+    .stat-bar-container { display:flex; align-items:center; gap:10px; }
+    .stat-label { font-size:12px; color:#aaa; min-width:60px; }
+    .stat-bar { width:200px; height:24px; background:rgba(0,0,0,0.5); border-radius:12px; border:2px solid #333; overflow:hidden; position:relative; }
+    .stat-bar-fill { height:100%; transition:width .3s ease; }
+    .hp-bar { background:linear-gradient(90deg,#ff4444,#ff6b6b); box-shadow:0 0 10px rgba(255,68,68,0.5); }
+    .stat-bar-text { position:absolute; width:100%; text-align:center; line-height:24px; font-size:12px; font-weight:bold; color:white; text-shadow:1px 1px 2px rgba(0,0,0,0.8); }
+    .stat-inline { display:flex; gap:15px; font-size:14px; }
+    .stat-inline span { color:#ffd700; font-weight:bold; }
+
+    #walletInfo { display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
+    .wallet-balance { font-size:24px; color:#4ade80; font-weight:bold; text-shadow:0 0 10px rgba(74,222,128,0.5); }
+    .wallet-address { font-size:11px; color:#888; font-family:monospace; }
+    .wallet-btn { background:linear-gradient(135deg,#ffd700,#ffed4e); color:#000; border:none; padding:8px 20px; border-radius:20px; cursor:pointer; font-weight:bold; font-size:12px; box-shadow:0 4px 15px rgba(255,215,0,0.3); }
+    .wallet-btn:hover { transform:translateY(-2px); box-shadow:0 6px 20px rgba(255,215,0,0.5); }
+    .network-indicator { font-size:10px; padding:3px 8px; background:rgba(74,222,128,0.2); border:1px solid #4ade80; border-radius:10px; color:#4ade80; }
+
+    /* Layout principal */
+    #mainGameArea { flex:1; display:flex; padding:20px; gap:20px; }
+    #dungeonArea { flex:2; background:linear-gradient(180deg,#1a1a1a,#0a0a0a); border-radius:15px; border:3px solid #4a5568; box-shadow:inset 0 0 50px rgba(0,0,0,.8); position:relative; overflow:hidden; }
+    .floor-indicator { position:absolute; top:20px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.8); padding:10px 30px; border-radius:25px; border:2px solid #ffd700; font-size:20px; font-weight:bold; color:#ffd700; z-index:10; }
+    #dungeonGrid { display:grid; grid-template-columns:repeat(7,1fr); grid-template-rows:repeat(5,1fr); gap:10px; padding:80px 40px 40px 40px; height:100%; }
+    .dungeon-tile { background:rgba(40,40,40,.6); border:2px solid #2a2a2a; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:48px; transition:all .3s; position:relative; cursor:pointer; }
+    .dungeon-tile:hover { background:rgba(60,60,60,.8); border-color:#ffd700; transform:scale(1.05); }
+    .tile-player { background:linear-gradient(135deg,#667eea,#764ba2); border:3px solid #ffd700; box-shadow:0 0 30px rgba(255,215,0,.6); animation:pulse 2s infinite; }
+    .tile-enemy { background:linear-gradient(135deg,#ff4444,#cc0000); border:3px solid #ff6666; box-shadow:0 0 30px rgba(255,68,68,.6); animation:enemyFloat 2s infinite; }
+    .tile-treasure { background:linear-gradient(135deg,#ffd700,#ffed4e); border:3px solid #fff; box-shadow:0 0 30px rgba(255,215,0,.8); animation:treasureGlow 1.5s infinite; }
+    .tile-stairs { background:linear-gradient(135deg,#4ade80,#22c55e); border:3px solid #86efac; box-shadow:0 0 30px rgba(74,222,128,.6); }
+    .tile-explored { background:rgba(60,60,60,.4); border-color:#3a3a3a; }
+    @keyframes pulse { 0%,100%{box-shadow:0 0 30px rgba(255,215,0,.6);}50%{box-shadow:0 0 50px rgba(255,215,0,1);} }
+    @keyframes enemyFloat { 0%,100%{transform:translateY(0);}50%{transform:translateY(-10px);} }
+    @keyframes treasureGlow { 0%,100%{box-shadow:0 0 30px rgba(255,215,0,.8);}50%{box-shadow:0 0 50px rgba(255,215,0,1);} }
+
+    /* Combate y paneles */
+    #combatOverlay { display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,.95); z-index:50; padding:40px; }
+    #sidePanel { flex:1; display:flex; flex-direction:column; gap:20px; max-width:400px; }
+    .panel { background:linear-gradient(135deg, rgba(26,26,46,.95), rgba(16,16,30,.95)); border-radius:15px; border:2px solid #4a5568; padding:20px; box-shadow:0 5px 25px rgba(0,0,0,.5); }
+    .panel-header { font-size:20px; font-weight:bold; color:#ffd700; margin-bottom:15px; padding-bottom:10px; border-bottom:2px solid #4a5568; display:flex; align-items:center; gap:10px; }
+    .inventory-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+    .inventory-item { background:rgba(0,0,0,.4); border:2px solid #4a5568; border-radius:8px; padding:15px; text-align:center; transition:all .3s; cursor:pointer; }
+    .inventory-item:hover { background:rgba(255,215,0,0.1); border-color:#ffd700; transform:translateY(-3px); }
+    .item-icon { font-size:36px; margin-bottom:8px; }
+    .item-name { font-size:14px; font-weight:bold; color:#ffd700; margin-bottom:5px; }
+    .item-desc { font-size:11px; color:#aaa; }
+    .item-count { position:absolute; top:5px; right:5px; background:#ff4444; color:white; border-radius:50%; width:24px; height:24px; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:bold; }
+    .shop-item { background:rgba(0,0,0,.4); border:2px solid #4a5568; border-radius:8px; padding:15px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; transition:all .3s; }
+    .shop-item:hover { background:rgba(255,215,0,0.1); border-color:#ffd700; }
+    .shop-item-info { display:flex; align-items:center; gap:15px; }
+    .shop-item-icon { font-size:32px; }
+    .shop-buy-btn { background:linear-gradient(135deg,#ffd700,#ffed4e); color:#000; border:none; padding:8px 16px; border-radius:8px; cursor:pointer; font-weight:bold; font-size:12px; transition:all .3s; }
+    .shop-buy-btn:hover { transform:scale(1.05); box-shadow:0 4px 15px rgba(255,215,0,0.5); }
+    .control-buttons { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+    .control-btn { background:linear-gradient(135deg,#667eea,#764ba2); color:white; border:none; padding:15px; border-radius:10px; cursor:pointer; font-weight:bold; font-size:14px; transition:all .3s; display:flex; align-items:center; justify-content:center; gap:8px; }
+    .control-btn:hover:not(:disabled) { transform:translateY(-3px); box-shadow:0 5px 20px rgba(102,126,234,0.5); }
+    .btn-danger { background:linear-gradient(135deg,#ff4444,#cc0000); }
+    .btn-success { background:linear-gradient(135deg,#4ade80,#22c55e); }
+    .btn-warning { background:linear-gradient(135deg,#fbbf24,#f59e0b); }
+    #eventLog { background:rgba(0,0,0,0.8); border:2px solid #4a5568; border-radius:10px; padding:15px; max-height:200px; overflow-y:auto; }
+    .log-entry { padding:8px; margin:5px 0; border-left:3px solid #667eea; padding-left:10px; font-size:13px; animation:slideIn .3s; }
+    @keyframes slideIn { from{opacity:0; transform:translateX(-20px);} to{opacity:1; transform:translateX(0);} }
+    .log-combat { border-left-color:#ff4444; } .log-loot { border-left-color:#ffd700; } .log-system { border-left-color:#4ade80; } .log-death { border-left-color:#ff0000; background:rgba(255,0,0,0.1); }
+
+    /* Modal Wallet */
+    #walletModal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.9); z-index:1000; justify-content:center; align-items:center; }
+    .modal-content { background:linear-gradient(135deg,#1a1a2e,#16213e); padding:40px; border-radius:20px; border:3px solid #ffd700; max-width:600px; width:90%; box-shadow:0 10px 50px rgba(255,215,0,0.3); max-height:90vh; overflow-y:auto; }
+    .modal-title { font-size:28px; color:#ffd700; margin-bottom:25px; text-align:center; }
+    .input-group { margin:20px 0; }
+    .input-group label { display:block; margin-bottom:8px; color:#aaa; font-size:14px; }
+    .input-group input, .input-group select { width:100%; padding:12px; border-radius:8px; border:2px solid #4a5568; background:rgba(0,0,0,0.5); color:white; font-size:14px; }
+    .modal-info { background:rgba(255,215,0,0.1); padding:20px; border-radius:10px; margin:20px 0; border:2px solid #ffd700; }
+    .modal-info-title { font-size:16px; color:#ffd700; margin-bottom:10px; font-weight:bold; }
+    .modal-info-text { font-size:13px; color:#aaa; line-height:1.6; }
+    .modal-buttons { display:grid; grid-template-columns:repeat(2,1fr); gap:15px; margin-top:25px; }
+    .modal-btn { padding:15px; border-radius:10px; border:none; font-weight:bold; font-size:14px; cursor:pointer; transition:all .3s; }
+    .modal-btn:hover:not(:disabled) { transform:translateY(-2px); }
+    .modal-btn:disabled { opacity:0.5; cursor:not-allowed; }
+    .loading-spinner { display:inline-block; width:16px; height:16px; border:3px solid rgba(255,255,255,.3); border-radius:50%; border-top-color:#fff; animation:spin 1s ease-in-out infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    #walletStatus { margin:10px 0; padding:10px; border-radius:8px; background:rgba(255,255,255,0.04); color:#ffd700; font-size:13px; }
+  </style>
+</head>
+<body>
+  <div id="gameContainer">
+    <!-- HUD Superior -->
+    <div id="topHUD">
+      <div id="playerStats">
+        <div class="player-avatar">🧙</div>
+        <div class="stat-group">
+          <div class="stat-bar-container">
+            <span class="stat-label">❤️ Salud</span>
+            <div class="stat-bar"><div class="stat-bar-fill hp-bar" id="hpBar" style="width:100%"></div><div class="stat-bar-text" id="hpText">100/100</div></div>
+          </div>
+          <div class="stat-inline">
+            <div>⚔️ ATK: <span id="atkValue">10</span></div>
+            <div>🛡️ DEF: <span id="defValue">5</span></div>
+            <div>🎯 Piso: <span id="floorValue">1</span></div>
+            <div>🧪 Pociones: <span id="potionValue">3</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="walletInfo">
+        <div class="wallet-balance">💰 <span id="usdtDisplay">0.00</span> USDT</div>
+        <div class="wallet-address" id="walletAddress">Conecta tu wallet</div>
+        <div class="network-indicator" id="networkIndicator" style="display:none;">Mainnet</div>
+        <button class="wallet-btn" onclick="game.openWalletModal()">💳 Gestionar Wallet</button>
+      </div>
+    </div>
+
+    <!-- Área principal -->
+    <div id="mainGameArea">
+      <!-- Mazmorra -->
+      <div id="dungeonArea">
+        <div class="floor-indicator">🏰 Piso <span id="floorIndicator">1</span></div>
+        <div id="dungeonCanvas"><div id="dungeonGrid"></div></div>
+
+        <!-- Combate -->
+        <div id="combatOverlay">
+          <div id="combatArena">
+            <div class="combat-participants">
+              <div class="combat-entity">
+                <div class="combat-sprite" id="playerSprite">🧙</div>
+                <div class="combat-info">
+                  <div class="combat-name">Aventurero</div>
+                  <div class="combat-health-bar">
+                    <div class="combat-health-fill" id="playerCombatHP" style="width:100%"></div>
+                    <div class="combat-health-text" id="playerCombatHPText">100/100</div>
+                  </div>
+                  <div class="combat-stats">
+                    <div>⚔️ <span id="playerCombatATK">10</span></div>
+                    <div>🛡️ <span id="playerCombatDEF">5</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div style="font-size:64px; color:#ffd700;">⚔️</div>
+
+              <div class="combat-entity">
+                <div class="combat-sprite" id="enemySprite">👹</div>
+                <div class="combat-info">
+                  <div class="combat-name" id="enemyName">Enemigo</div>
+                  <div class="combat-health-bar">
+                    <div class="combat-health-fill" id="enemyCombatHP" style="width:100%"></div>
+                    <div class="combat-health-text" id="enemyCombatHPText">0/0</div>
+                  </div>
+                  <div class="combat-stats">
+                    <div>⚔️ <span id="enemyCombatATK">0</span></div>
+                    <div>🛡️ <span id="enemyCombatDEF">0</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="combat-log" id="combatLogText">Preparándose para la batalla...</div>
+
+            <div class="combat-actions">
+              <button class="control-btn btn-danger" onclick="game.attack()">⚔️ Atacar</button>
+              <button class="control-btn btn-success" onclick="game.usePotion()" id="combatPotionBtn">🧪 Poción</button>
+              <button class="control-btn btn-warning" onclick="game.flee()">🏃 Huir</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel lateral -->
+      <div id="sidePanel">
+        <div id="inventoryPanel" class="panel">
+          <div class="panel-header"><span>📦</span><span>Inventario</span></div>
+          <div class="inventory-grid" id="inventoryGrid"></div>
+        </div>
+
+        <div id="shopPanel" class="panel">
+          <div class="panel-header"><span>🏪</span><span>Tienda</span></div>
+          <div id="shopItems"></div>
+        </div>
+
+        <div id="controlPanel" class="panel">
+          <div class="panel-header"><span>🎮</span><span>Controles</span></div>
+          <div class="control-buttons">
+            <button class="control-btn" onclick="game.explore()">🔍 Explorar</button>
+            <button class="control-btn btn-success" onclick="game.descendFloor()">⬇️ Bajar</button>
+            <button class="control-btn btn-warning" onclick="game.returnToTown()">🏠 Ciudad</button>
+            <button class="control-btn btn-danger" onclick="game.rest()">💤 Descansar</button>
+          </div>
+        </div>
+
+        <div id="eventLog" class="panel">
+          <div class="panel-header"><span>📜</span><span>Registro</span></div>
+          <div id="logEntries"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Wallet -->
+  <div id="walletModal">
+    <div class="modal-content">
+      <div class="modal-title">💰 Gestión de Wallet Blockchain</div>
+
+      <div class="input-group">
+        <label>🌐 Selecciona tu Red</label>
+        <select id="networkSelect" onchange="game.updateNetworkInfo()">
+          <option value="ethereum">Ethereum (ERC-20) - Mainnet</option>
+          <option value="bsc">Binance Smart Chain (BEP-20)</option>
+          <option value="polygon">Polygon (MATIC)</option>
+          <option value="arbitrum">Arbitrum One</option>
+          <option value="optimism">Optimism</option>
+          <option value="goerli">🧪 Goerli Testnet (Pruebas)</option>
+          <option value="bsc-testnet">🧪 BSC Testnet (Pruebas)</option>
+        </select>
+      </div>
+
+      <div class="modal-info" id="networkInfo">
+        <div class="modal-info-title">ℹ️ Información de Red</div>
+        <div class="modal-info-text" id="networkInfoText">Selecciona una red para ver detalles</div>
+      </div>
+
+      <div class="input-group">
+        <label>💵 Cantidad USDT</label>
+        <input type="number" id="amountInput" placeholder="0.00" step="0.01" min="0" />
+      </div>
+
+      <div class="modal-info">
+        <div class="modal-info-title">💡 Información de Cuenta</div>
+        <div class="modal-info-text">
+          Balance en juego: <span style="color:#4ade80; font-weight:bold;" id="modalBalance">0.00 USDT</span><br>
+          <span style="font-size:11px;color:#888;">• Los retiros tienen una comisión de red del 2%</span><br>
+          <span style="font-size:11px;color:#888;">• Depósito mínimo: 1.00 USDT</span><br>
+          <span style="font-size:11px;color:#888;">• Retiro mínimo: 5.00 USDT</span>
+        </div>
+      </div>
+
+      <div id="walletStatus">Estado: esperando acción del usuario</div>
+
+      <div class="modal-buttons">
+        <button class="modal-btn btn-success" onclick="game.connectWallet()" id="connectBtn">🔗 Conectar (MetaMask)</button>
+        <button class="modal-btn btn-success" onclick="game.connectWalletConnect()" id="connectWCBtn">🔗 Conectar (TrustWallet / WalletConnect)</button>
+        <button class="modal-btn btn-success" onclick="game.depositUSDT()" id="depositBtn" disabled>📥 Depositar</button>
+        <button class="modal-btn btn-warning" onclick="game.withdrawUSDT()" id="withdrawBtn" disabled>📤 Retirar</button>
+        <button class="modal-btn btn-danger" onclick="game.closeWalletModal()">❌ Cerrar</button>
+      </div>
+
+      <div style="margin-top:12px; padding:12px; background:rgba(255,68,68,0.06); border:1px solid #ff4444; border-radius:8px; font-size:12px;">
+        <strong style="color:#ff4444;">⚠️ IMPORTANTE:</strong><br>
+        Sirve este archivo por HTTP/HTTPS (no file://). Para pruebas, usa testnets (Goerli / BSC Testnet).<br>
+        Backend: <span style="color:#4ade80;">http://localhost:3000</span>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* Backend y contratos */
+const BACKEND_URL = 'http://localhost:3000';
+
+const USDT_CONTRACTS = {
+  ethereum: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+  bsc: '0x55d398326f99059fF775485246999027B3197955',
+  polygon: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
+  arbitrum: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9',
+  optimism: '0x94b008aA00579c1307B0EF2c499aD98a8ce58e58',
+  goerli: '0x509Ee0d083DdF8AC028f2a56731412edD63223B9',
+  'bsc-testnet': '0x337610d27c682E347C9cD60BD4b3b107C9d34dDd'
+};
+
+const CHAIN_IDS = { ethereum:1, bsc:56, polygon:137, arbitrum:42161, optimism:10, goerli:5, 'bsc-testnet':97 };
+
+const USDT_ABI = [
+  "function transfer(address to, uint256 amount) returns (bool)",
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function balanceOf(address owner) view returns (uint256)",
+  "function decimals() view returns (uint8)",
+  "function allowance(address owner, address spender) view returns (uint256)"
+];
+
+/* WalletConnect v2 Ethereum Provider (QR nativo) */
+const WALLETCONNECT_PROJECT_ID = "feed6faec296c346716f28fa71367d39";
+
+let wcV2Provider = null;
+
+const game = {
+  player: { floor:1, maxHp:100, hp:100, baseAttack:10, baseDefense:5, attack:10, defense:5, usdt:0, potions:3, equipment:{weapon:null, armor:null}, position:{x:3,y:2} },
+  wallet: { address:null, provider:null, signer:null, network:'ethereum', chainId:null, connected:false },
+  dungeon: { grid:[], revealed:new Set(), enemies:[], treasures:[], stairs:null },
+  combat: { active:false, enemy:null },
+  enemies: [
+    { name:'Slime', sprite:'🟢', baseHp:20, baseAtk:3, baseDef:1, loot:0.5 },
+    { name:'Goblin', sprite:'👺', baseHp:35, baseAtk:6, baseDef:2, loot:1.2 },
+    { name:'Esqueleto', sprite:'💀', baseHp:50, baseAtk:8, baseDef:3, loot:2.0 },
+    { name:'Orco', sprite:'👹', baseHp:70, baseAtk:12, baseDef:4, loot:3.5 },
+    { name:'Lobo', sprite:'🐺', baseHp:45, baseAtk:10, baseDef:2, loot:1.8 },
+    { name:'Araña', sprite:'🕷️', baseHp:30, baseAtk:7, baseDef:1, loot:1.5 },
+    { name:'Dragón', sprite:'🐉', baseHp:150, baseAtk:20, baseDef:8, loot:10.0 }
+  ],
+  shopItems: [
+    { name:'Espada de Hierro', icon:'🗡️', type:'weapon', attack:5, price:10 },
+    { name:'Espada de Acero', icon:'⚔️', type:'weapon', attack:10, price:25 },
+    { name:'Espada Legendaria', icon:'🗡️✨', type:'weapon', attack:20, price:75 },
+    { name:'Armadura de Cuero', icon:'🥋', type:'armor', defense:3, price:8 },
+    { name:'Armadura de Hierro', icon:'🛡️', type:'armor', defense:7, price:20 },
+    { name:'Armadura de Dragón', icon:'🛡️✨', type:'armor', defense:15, price:60 },
+    { name:'Pack de Pociones', icon:'🧪', type:'consumable', amount:5, price:5 }
+  ],
+
+  async init() {
+    this.generateDungeon();
+    this.updateUI();
+    this.updateInventory();
+    this.updateShop();
+    this.updateNetworkInfo();
+    this.log('¡Bienvenido a la Cueva Encantada!', 'system');
+    this.log('Conecta tu wallet para usar USDT real on-chain', 'system');
+  },
+
+  _setWalletStatus(msg, isError=false) {
+    const el = document.getElementById('walletStatus');
+    if (el) el.textContent = 'Estado: ' + msg;
+    if (isError) this.log('❌ ' + msg, 'system'); else this.log('ℹ️ ' + msg, 'system');
+  },
+
+  openWalletModal(){ document.getElementById('walletModal').style.display='flex'; document.getElementById('modalBalance').textContent=(this.player.usdt||0).toFixed(2) + ' USDT'; this._setWalletStatus('Elige MetaMask o WalletConnect'); },
+  closeWalletModal(){ document.getElementById('walletModal').style.display='none'; },
+
+  async connectWallet() {
+    const btn = document.getElementById('connectBtn');
+    btn.disabled = true; btn.innerHTML = '<span class="loading-spinner"></span> Conectando...';
+    this._setWalletStatus('Intentando conectar MetaMask...');
+    try {
+      if (!window.ethereum) throw new Error('MetaMask no detectado');
+      await window.ethereum.request({ method: 'eth_requestAccounts' });
+      const provider = new ethers.providers.Web3Provider(window.ethereum);
+      const signer = provider.getSigner();
+      const address = await signer.getAddress();
+      const network = await provider.getNetwork();
+
+      this.wallet = { address, provider, signer, network:network.name, chainId:network.chainId, connected:true };
+      document.getElementById('walletAddress').textContent = address.substring(0,10)+'...'+address.slice(-8);
+      const ni = document.getElementById('networkIndicator'); ni.style.display='block'; ni.textContent = network.name;
+      document.getElementById('depositBtn').disabled = false;
+      document.getElementById('withdrawBtn').disabled = false;
+      this._setWalletStatus('MetaMask conectada');
+    } catch(e) {
+      console.error(e); this._setWalletStatus(e.message || String(e), true);
+    } finally {
+      btn.disabled = false; btn.innerHTML = '🔗 Conectar (MetaMask)';
+    }
+  },
+
+  async connectWalletConnect() {
+    const btn = document.getElementById('connectWCBtn');
+    btn.disabled = true; btn.innerHTML = '<span class="loading-spinner"></span> Conectando...';
+    this._setWalletStatus('Abriendo QR WalletConnect...');
+    try {
+      const EthereumProvider = window.WalletConnectEthereumProvider;
+      if (!EthereumProvider || !EthereumProvider.init) throw new Error('WalletConnect v2 provider no disponible');
+
+      // Inicializa provider v2 con QR nativo
+      wcV2Provider = await EthereumProvider.init({
+        projectId: WALLETCONNECT_PROJECT_ID,
+        chains: [1,56,137,5,97],                 // Mainnets + testnets comunes
+        optionalChains: [42161,10],              // Arbitrum, Optimism
+        showQrModal: true,
+        qrModalOptions: { themeMode: 'dark' }
+      });
+
+      // Conecta y obtiene cuentas/red
+      const accounts = await wcV2Provider.connect();
+      const chainId = await wcV2Provider.request({ method: 'eth_chainId' });
+      const ethersProvider = new ethers.providers.Web3Provider(wcV2Provider);
+      const signer = ethersProvider.getSigner();
+      const address = await signer.getAddress();
+      const network = await ethersProvider.getNetwork();
+
+      this.wallet = { address, provider: ethersProvider, signer, network:network.name, chainId: network.chainId, connected:true };
+      document.getElementById('walletAddress').textContent = address.substring(0,10)+'...'+address.slice(-8);
+      const ni = document.getElementById('networkIndicator'); ni.style.display='block'; ni.textContent = network.name;
+      document.getElementById('depositBtn').disabled = false;
+      document.getElementById('withdrawBtn').disabled = false;
+      this._setWalletStatus('WalletConnect (TrustWallet) conectada');
+
+      // Eventos EIP-1193
+      wcV2Provider.on('accountsChanged', (accs) => {
+        if (!accs || accs.length === 0) { this._wcDisconnectCleanup(); this._setWalletStatus('Cuenta desconectada', true); }
+        else {
+          this.wallet.address = accs[0];
+          document.getElementById('walletAddress').textContent = accs[0].substring(0,10)+'...'+accs[0].slice(-8);
+          this._setWalletStatus('Cuenta cambiada');
+        }
+      });
+      wcV2Provider.on('chainChanged', (cid) => {
+        const id = (typeof cid === 'string' && cid.startsWith('0x')) ? parseInt(cid,16) : parseInt(cid);
+        this.wallet.chainId = id;
+        this._setWalletStatus('chainChanged: '+id);
+      });
+      wcV2Provider.on('disconnect', () => { this._wcDisconnectCleanup(); this._setWalletStatus('WalletConnect desconectado', true); });
+
+    } catch(e) {
+      console.error(e); this._setWalletStatus(e.message || String(e), true);
+    } finally {
+      btn.disabled = false; btn.innerHTML = '🔗 Conectar (TrustWallet / WalletConnect)';
+    }
+  },
+
+  _wcDisconnectCleanup() {
+    try { if (wcV2Provider && wcV2Provider.disconnect) wcV2Provider.disconnect(); } catch(e){}
+    wcV2Provider = null;
+    this.wallet = { address:null, provider:null, signer:null, network:'ethereum', chainId:null, connected:false };
+    localStorage.removeItem('wallet_address'); localStorage.removeItem('wallet_type');
+    document.getElementById('walletAddress').textContent = 'Conecta tu wallet';
+    document.getElementById('networkIndicator').style.display = 'none';
+    document.getElementById('depositBtn').disabled = true;
+    document.getElementById('withdrawBtn').disabled = true;
+    this.updateUI();
+  },
+
+  async loadGameBalance() {
+    try {
+      if (!this.wallet.address) return;
+      this._setWalletStatus('Cargando balance desde backend...');
+      const res = await fetch(`${BACKEND_URL}/api/balance/${this.wallet.address}`);
+      const data = await res.json();
+      if (data && data.success) { this.player.usdt = parseFloat(data.balance); this.updateUI(); this._setWalletStatus(`Balance cargado: ${data.balance} USDT`); }
+      else this._setWalletStatus('Backend no devolvió balance válido', true);
+    } catch(e){ console.error(e); this._setWalletStatus('No se pudo cargar el balance del servidor', true); }
+  },
+
+  async depositUSDT() {
+    if (!this.wallet.connected) { alert('Primero conecta tu wallet'); return; }
+    const amount = parseFloat(document.getElementById('amountInput').value);
+    if (!amount || amount < 1) { alert('Depósito mínimo: 1.00 USDT'); return; }
+    const btn = document.getElementById('depositBtn'); btn.disabled = true; btn.innerHTML = '<span class="loading-spinner"></span> Procesando...'; this._setWalletStatus('Preparando depósito...');
+    try {
+      const net = document.getElementById('networkSelect').value;
+      const usdtAddress = USDT_CONTRACTS[net]; if (!usdtAddress) throw new Error('Red no soportada');
+      const expected = CHAIN_IDS[net];
+      const actual = (typeof this.wallet.chainId === 'string' && this.wallet.chainId.startsWith('0x')) ? parseInt(this.wallet.chainId,16) : this.wallet.chainId;
+      if (actual !== expected) throw new Error(`Cambia a la red ${net} en tu wallet`);
+
+      const usdt = new ethers.Contract(usdtAddress, USDT_ABI, this.wallet.signer);
+      const decimals = await usdt.decimals();
+      const units = ethers.utils.parseUnits(amount.toString(), decimals);
+
+      const cfgRes = await fetch(`${BACKEND_URL}/api/config`); const cfg = await cfgRes.json();
+      const GAME_WALLET = cfg.gameWallet;
+
+      this._setWalletStatus('Esperando firma...');
+      const tx = await usdt.transfer(GAME_WALLET, units);
+      this._setWalletStatus(`Tx enviada: ${tx.hash}`);
+      const rcpt = await tx.wait();
+
+      if (rcpt.status === 1) {
+        const notify = await fetch(`${BACKEND_URL}/api/deposit`, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ address:this.wallet.address, amount, txHash: rcpt.transactionHash, network:net, chainId: actual })
+        });
+        const result = await notify.json();
+        if (result.success) { this.player.usdt += amount; this.updateUI(); this._setWalletStatus('Depósito confirmado'); alert(`¡Depósito exitoso!\n✅ ${amount} USDT\n📝 Tx: ${rcpt.transactionHash.substring(0,20)}...`); }
+        else throw new Error(result.error);
+      } else throw new Error('Transacción fallida');
+    } catch(e){ console.error(e); this._setWalletStatus(e.message || String(e), true); alert('Error en depósito:\n\n'+(e.message||e)); }
+    finally { btn.disabled = false; btn.innerHTML = '📥 Depositar'; }
+  },
+
+  async withdrawUSDT() {
+    if (!this.wallet.connected) { alert('Primero conecta tu wallet'); return; }
+    const amount = parseFloat(document.getElementById('amountInput').value);
+    if (!amount || amount < 5) { alert('Retiro mínimo: 5.00 USDT'); return; }
+    const fee = amount * 0.02; const total = amount + fee;
+    if (this.player.usdt < total) { alert(`❌ Fondos insuficientes\nNecesitas: ${total.toFixed(2)} USDT\nTienes: ${this.player.usdt.toFixed(2)} USDT`); return; }
+    const btn = document.getElementById('withdrawBtn'); btn.disabled = true; btn.innerHTML = '<span class="loading-spinner"></span> Procesando...'; this._setWalletStatus('Solicitando retiro al backend...');
+    try {
+      const net = document.getElementById('networkSelect').value;
+      const res = await fetch(`${BACKEND_URL}/api/withdraw`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ address:this.wallet.address, amount, network:net }) });
+      const data = await res.json();
+      if (data.success) { this.player.usdt -= total; this.updateUI(); this._setWalletStatus('Retiro procesado'); alert(`¡Retiro exitoso!\n✅ ${amount} USDT\n💰 Comisión: ${fee.toFixed(2)}\n📝 Tx: ${data.txHash.substring(0,20)}...`); }
+      else throw new Error(data.error);
+    } catch(e){ console.error(e); this._setWalletStatus(e.message || String(e), true); alert('Error al procesar retiro:\n\n'+(e.message||e)); }
+    finally { btn.disabled = false; btn.innerHTML = '📤 Retirar'; }
+  },
+
+  updateNetworkInfo() {
+    const net = document.getElementById('networkSelect').value;
+    const infoText = document.getElementById('networkInfoText');
+    const map = {
+      ethereum:'Ethereum Mainnet • Chain ID: 1 • Gas: Alto',
+      bsc:'BSC Mainnet • Chain ID: 56 • Gas: Bajo',
+      polygon:'Polygon Mainnet • Chain ID: 137 • Gas: Muy bajo',
+      arbitrum:'Arbitrum One • Chain ID: 42161 • Gas: Bajo',
+      optimism:'Optimism • Chain ID: 10 • Gas: Bajo',
+      goerli:'🧪 Goerli Testnet • Chain ID: 5 • Pruebas',
+      'bsc-testnet':'🧪 BSC Testnet • Chain ID: 97 • Pruebas'
+    };
+    infoText.innerHTML = map[net] || 'Información no disponible';
+  },
+
+  /* Juego */
+  generateDungeon() {
+    const gridElement = document.getElementById('dungeonGrid'); gridElement.innerHTML = '';
+    this.dungeon.grid = []; this.dungeon.revealed = new Set(); this.dungeon.enemies = []; this.dungeon.treasures = [];
+    for (let y=0;y<5;y++){ for (let x=0;x<7;x++){ const tile=document.createElement('div'); tile.className='dungeon-tile'; tile.dataset.x=x; tile.dataset.y=y; tile.onclick=(()=>this.moveTo(x,y)); gridElement.appendChild(tile); this.dungeon.grid.push({x,y,element:tile}); } }
+    this.player.position={x:3,y:2}; this.revealTile(3,2);
+    let stairX,stairY; do{stairX=this.random(0,6); stairY=this.random(0,4);}while(stairX===3&&stairY===2);
+    this.dungeon.stairs={x:stairX,y:stairY};
+    const enemyCount=this.random(3,5);
+    for(let i=0;i<enemyCount;i++){ let ex,ey; do{ex=this.random(0,6); ey=this.random(0,4);}while((ex===3&&ey===2)||(ex===stairX&&ey===stairY)||this.dungeon.enemies.some(e=>e.x===ex&&e.y===ey)); this.dungeon.enemies.push({x:ex,y:ey}); }
+    const treasureCount=this.random(2,4);
+    for(let i=0;i<treasureCount;i++){ let tx,ty; do{tx=this.random(0,6); ty=this.random(0,4);}while((tx===3&&ty===2)||(tx===stairX&&ty===stairY)||this.dungeon.enemies.some(e=>e.x===tx&&e.y===ty)||this.dungeon.treasures.some(t=>t.x===tx&&t.y===ty)); this.dungeon.treasures.push({x:tx,y:ty}); }
+    this.renderDungeon();
+  },
+  renderDungeon(){ this.dungeon.grid.forEach(tile=>{ const {x,y,element}=tile; element.className='dungeon-tile'; element.textContent=''; if(x===this.player.position.x&&y===this.player.position.y){ element.classList.add('tile-player'); element.textContent='🧙'; return; } if(this.dungeon.revealed.has(`${x},${y}`)){ element.classList.add('tile-explored'); if(this.dungeon.stairs&&x===this.dungeon.stairs.x&&y===this.dungeon.stairs.y){ element.classList.add('tile-stairs'); element.textContent='🚪'; return; } const enemy=this.dungeon.enemies.find(e=>e.x===x&&e.y===y); if(enemy){ element.classList.add('tile-enemy'); const idx=Math.min(Math.floor(this.player.floor/3), this.enemies.length-1); element.textContent=this.enemies[idx].sprite; return; } const treasure=this.dungeon.treasures.find(t=>t.x===x&&t.y===y); if(treasure){ element.classList.add('tile-treasure'); element.textContent='💰'; return; } element.textContent='·'; } }); },
+  revealTile(x,y){ this.dungeon.revealed.add(`${x},${y}`); for(let dy=-1;dy<=1;dy++){ for(let dx=-1;dx<=1;dx++){ const nx=x+dx, ny=y+dy; if(nx>=0&&nx<7&&ny>=0&&ny<5) this.dungeon.revealed.add(`${nx},${ny}`); } } },
+  moveTo(x,y){ if(this.combat.active) return; const dx=Math.abs(x-this.player.position.x), dy=Math.abs(y-this.player.position.y); if(dx>1||dy>1||(dx===1&&dy===1)){ this.log('Solo puedes moverte a tiles adyacentes'); return; } this.player.position={x,y}; this.revealTile(x,y); const enemy=this.dungeon.enemies.find(e=>e.x===x&&e.y===y); if(enemy){ this.startCombat(); this.dungeon.enemies=this.dungeon.enemies.filter(e=>e!==enemy); this.renderDungeon(); return; } const treasure=this.dungeon.treasures.find(t=>t.x===x&&t.y===y); if(treasure){ this.findTreasure(); this.dungeon.treasures=this.dungeon.treasures.filter(t=>t!==treasure); } if(this.dungeon.stairs&&x===this.dungeon.stairs.x&&y===this.dungeon.stairs.y){ this.log('¡Encontraste las escaleras! Presiona "⬇️ Bajar"', 'system'); } this.renderDungeon(); this.saveGameState(); },
+  explore(){ if(this.combat.active) return; const dirs=[{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:-1},{dx:0,dy:1}]; const valid=dirs.filter(d=>{ const nx=this.player.position.x+d.dx, ny=this.player.position.y+d.dy; return nx>=0&&nx<7&&ny>=0&&ny<5; }); if(valid.length){ const m=valid[this.random(0,valid.length-1)]; this.moveTo(this.player.position.x+m.dx, this.player.position.y+m.dy); } },
+  startCombat(){ const idx=Math.min(Math.floor(this.player.floor/3), this.enemies.length-1); const tmpl=this.enemies[idx]; const mult=1+(this.player.floor-1)*0.2; this.combat.enemy={ name:tmpl.name, sprite:tmpl.sprite, maxHp:Math.floor(tmpl.baseHp*mult), hp:Math.floor(tmpl.baseHp*mult), attack:Math.floor(tmpl.baseAtk*mult), defense:Math.floor(tmpl.baseDef*mult), loot:tmpl.loot*mult }; this.combat.active=true; this.showCombat(); this.log(`¡Apareció un ${this.combat.enemy.name}!`,'combat'); },
+  attack(){ if(!this.combat.active) return; const ps=document.getElementById('playerSprite'); ps.classList.add('combat-attack'); setTimeout(()=>ps.classList.remove('combat-attack'),500); const dmg=Math.max(1,this.player.attack-this.combat.enemy.defense+this.random(-2,2)); this.combat.enemy.hp-=dmg; document.getElementById('combatLogText').innerHTML=`⚔️ ¡Infligiste <span style="color:#ff4444;font-size:24px;">${dmg}</span> de daño!`; this.updateCombatUI(); if(this.combat.enemy.hp<=0){ setTimeout(()=>this.winCombat(),800); return; } setTimeout(()=>this.enemyAttack(),1000); },
+  enemyAttack(){ if(!this.combat.active) return; const es=document.getElementById('enemySprite'); es.classList.add('combat-attack'); setTimeout(()=>es.classList.remove('combat-attack'),500); const dmg=Math.max(1,this.combat.enemy.attack-this.player.defense+this.random(-1,1)); this.player.hp-=dmg; document.getElementById('combatLogText').innerHTML=`💥 ${this.combat.enemy.name} te atacó! <span style="color:#ff4444;font-size:24px;">-${dmg} HP</span>`; this.updateUI(); this.updateCombatUI(); if(this.player.hp<=0){ setTimeout(()=>this.gameOver(),1000); } },
+  winCombat(){ const loot=parseFloat((this.combat.enemy.loot+this.random(0,1)).toFixed(2)); this.player.usdt+=loot; this.log(`¡Derrotaste al ${this.combat.enemy.name}! +${loot} USDT`,'loot'); if(Math.random()<0.3){ this.player.potions++; this.log('¡Encontraste una poción!','loot'); } this.combat.active=false; this.hideCombat(); this.updateUI(); this.saveGameState(); },
+  usePotion(){ if(this.player.potions>0&&this.player.hp<this.player.maxHp){ this.player.potions--; const heal=Math.min(50,this.player.maxHp-this.player.hp); this.player.hp+=heal; if(this.combat.active){ document.getElementById('combatLogText').innerHTML=`🧪 Usaste una poción. <span style="color:#4ade80;font-size:24px;">+${heal} HP</span>`; setTimeout(()=>this.enemyAttack(),1000);} else this.log(`Usaste una poción. +${heal} HP`,'system'); this.updateUI(); this.updateCombatUI(); this.saveGameState(); } else if(this.player.potions===0) this.log('¡No tienes pociones!'); },
+  flee(){ if(Math.random()<0.6){ document.getElementById('combatLogText').innerHTML='🏃 ¡Lograste escapar!'; this.log('Escapaste del combate'); setTimeout(()=>{ this.combat.active=false; this.hideCombat(); },1000); } else { document.getElementById('combatLogText').innerHTML='❌ ¡No pudiste escapar!'; setTimeout(()=>this.enemyAttack(),1000); } },
+  findTreasure(){ const gold=parseFloat((this.random(2,8)*(1+this.player.floor*0.15)).toFixed(2)); this.player.usdt+=gold; this.log(`¡Encontraste un cofre! +${gold} USDT`,'loot'); this.updateUI(); this.saveGameState(); },
+  descendFloor(){ if(this.combat.active) return; const {x,y}=this.player.position; if(this.dungeon.stairs&&x===this.dungeon.stairs.x&&y===this.dungeon.stairs.y){ this.player.floor++; this.log(`Descendiste al piso ${this.player.floor}`,'system'); this.generateDungeon(); this.updateUI(); this.saveGameState(); } else this.log('Debes estar en las escaleras para descender'); },
+  returnToTown(){ if(this.combat.active){ this.log('¡No puedes huir durante el combate!'); return; } this.player.floor=1; this.player.hp=this.player.maxHp; this.log('Regresaste a la ciudad. HP restaurado.','system'); this.generateDungeon(); this.updateUI(); this.saveGameState(); },
+  rest(){ if(this.combat.active) return; const heal=Math.floor(this.player.maxHp*0.3); this.player.hp=Math.min(this.player.maxHp,this.player.hp+heal); this.log(`Descansaste. +${heal} HP`,'system'); this.updateUI(); if(Math.random()<0.3){ this.log('¡Te emboscaron mientras descansabas!','combat'); setTimeout(()=>this.startCombat(),1000);} },
+  gameOver(){ const lost=Math.floor(this.player.usdt*0.5*100)/100; this.player.usdt-=lost; this.player.hp=this.player.maxHp; this.player.floor=1; this.log(`💀 ¡Moriste! Perdiste ${lost} USDT`,'death'); this.log('Despertaste en la ciudad...','system'); this.combat.active=false; this.hideCombat(); this.generateDungeon(); this.updateUI(); this.saveGameState(); },
+  buyItem(index){ const item=this.shopItems[index]; if(this.player.usdt>=item.price){ this.player.usdt-=item.price; if(item.type==='weapon'){ if(this.player.equipment.weapon) this.player.attack-=this.player.equipment.weapon.attack; this.player.equipment.weapon=item; this.player.attack=this.player.baseAttack+item.attack; this.log(`Compraste ${item.name}. ATK: ${this.player.attack}`); } else if(item.type==='armor'){ if(this.player.equipment.armor) this.player.defense-=this.player.equipment.armor.defense; this.player.equipment.armor=item; this.player.defense=this.player.baseDefense+item.defense; this.log(`Compraste ${item.name}. DEF: ${this.player.defense}`); } else if(item.type==='consumable'){ this.player.potions+=item.amount; this.log(`Compraste ${item.name}. +${item.amount} pociones`); } this.updateUI(); this.updateInventory(); this.updateShop(); this.saveGameState(); } else this.log('No tienes suficiente USDT'); },
+
+  showCombat(){ document.getElementById('combatOverlay').style.display='block'; this.updateCombatUI(); },
+  hideCombat(){ document.getElementById('combatOverlay').style.display='none'; },
+  updateCombatUI(){ if(!this.combat.active||!this.combat.enemy) return; const e=this.combat.enemy; document.getElementById('enemySprite').textContent=e.sprite; document.getElementById('enemyName').textContent=e.name; document.getElementById('enemyCombatATK').textContent=e.attack; document.getElementById('enemyCombatDEF').textContent=e.defense; document.getElementById('enemyCombatHPText').textContent=`${e.hp}/${e.maxHp}`; document.getElementById('enemyCombatHP').style.width=((e.hp/e.maxHp)*100)+'%'; document.getElementById('playerCombatATK').textContent=this.player.attack; document.getElementById('playerCombatDEF').textContent=this.player.defense; document.getElementById('playerCombatHPText').textContent=`${this.player.hp}/${this.player.maxHp}`; document.getElementById('playerCombatHP').style.width=((this.player.hp/this.player.maxHp)*100)+'%'; document.getElementById('combatPotionBtn').disabled=this.player.potions===0; },
+  updateUI(){ try{ document.getElementById('hpBar').style.width=((this.player.hp/this.player.maxHp)*100)+'%'; document.getElementById('hpText').textContent=`${this.player.hp}/${this.player.maxHp}`; document.getElementById('atkValue').textContent=this.player.attack; document.getElementById('defValue').textContent=this.player.defense; document.getElementById('floorValue').textContent=this.player.floor; document.getElementById('potionValue').textContent=this.player.potions; document.getElementById('usdtDisplay').textContent=(this.player.usdt||0).toFixed(2); document.getElementById('floorIndicator').textContent=this.player.floor; const mb=document.getElementById('modalBalance'); if(mb) mb.textContent=(this.player.usdt||0).toFixed(2)+' USDT'; }catch(e){} },
+  updateInventory(){ const grid=document.getElementById('inventoryGrid'); grid.innerHTML=''; const potionDiv=document.createElement('div'); potionDiv.className='inventory-item'; potionDiv.style.position='relative'; potionDiv.onclick=()=>this.usePotion(); potionDiv.innerHTML=`<div class="item-icon">🧪</div><div class="item-name">Poción</div><div class="item-desc">Restaura 50 HP</div>${this.player.potions>0?`<div class="item-count">${this.player.potions}</div>`:''}`; grid.appendChild(potionDiv); if(this.player.equipment.weapon){ const d=document.createElement('div'); d.className='inventory-item'; d.innerHTML=`<div class="item-icon">${this.player.equipment.weapon.icon}</div><div class="item-name">${this.player.equipment.weapon.name}</div><div class="item-desc">+${this.player.equipment.weapon.attack} ATK</div>`; grid.appendChild(d);} if(this.player.equipment.armor){ const d=document.createElement('div'); d.className='inventory-item'; d.innerHTML=`<div class="item-icon">${this.player.equipment.armor.icon}</div><div class="item-name">${this.player.equipment.armor.name}</div><div class="item-desc">+${this.player.equipment.armor.defense} DEF</div>`; grid.appendChild(d);} },
+  updateShop(){ const shopDiv=document.getElementById('shopItems'); shopDiv.innerHTML=''; this.shopItems.forEach((item,index)=>{ const itemDiv=document.createElement('div'); itemDiv.className='shop-item'; let stats=''; if(item.type==='weapon') stats=`+${item.attack} ATK`; if(item.type==='armor') stats=`+${item.defense} DEF`; if(item.type==='consumable') stats=`+${item.amount} Pociones`; const canBuy=this.player.usdt>=item.price; itemDiv.innerHTML=`<div class="shop-item-info"><div class="shop-item-icon">${item.icon}</div><div class="shop-item-details"><div class="item-name">${item.name}</div><div class="shop-item-stats">${stats}</div></div></div><button class="shop-buy-btn" onclick="game.buyItem(${index})" ${!canBuy?'disabled':''}>💰 ${item.price} USDT</button>`; shopDiv.appendChild(itemDiv);}); },
+  log(message,type='normal'){ try{ const logDiv=document.getElementById('logEntries'); if(!logDiv) return; const entry=document.createElement('div'); entry.className='log-entry'; if(type==='combat') entry.classList.add('log-combat'); if(type==='loot') entry.classList.add('log-loot'); if(type==='system') entry.classList.add('log-system'); if(type==='death') entry.classList.add('log-death'); const timestamp=new Date().toLocaleTimeString(); entry.innerHTML=`<span style="color:#666">[${timestamp}]</span> ${message}`; logDiv.insertBefore(entry, logDiv.firstChild); while (logDiv.children.length>30) logDiv.removeChild(logDiv.lastChild); }catch(e){} },
+
+  async saveGameState(){ if(!this.wallet.connected) return; try{ await fetch(`${BACKEND_URL}/api/save-game`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ address:this.wallet.address, gameState:{ floor:this.player.floor, hp:this.player.hp, attack:this.player.attack, defense:this.player.defense, potions:this.player.potions, equipment:this.player.equipment } }) }); }catch(e){} },
+
+  random(min,max){ return Math.floor(Math.random()*(max-min+1))+min; }
+};
+
+/* Inicialización */
+window.addEventListener('load', ()=>{ game.init().catch(()=>{}); });
+
+/* Eventos MetaMask */
+if (typeof window.ethereum !== 'undefined') {
+  window.ethereum.on('chainChanged', (chainId)=>{ console.log('[meta] chainChanged', chainId); });
+  window.ethereum.on('accountsChanged', (accounts)=>{ if(!accounts||accounts.length===0){ game._setWalletStatus('Cuenta desconectada en MetaMask', true); } else { game._setWalletStatus('Cuenta cambiada en MetaMask'); } });
+}
+</script>
+</body>
+</html>
