@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>The Enchanted Cave - USDT Edition (Final)</title>
+
+  <!-- Ethers (HTTPS CDN) -->
+  <script src="https://cdn.ethers.io/lib/ethers-5.7.umd.min.js"></script>
+
+  <!-- WalletConnect v1 (fallback) -->
+  <script src="https://cdn.jsdelivr.net/npm/@walletconnect/web3-provider@1.8.0/dist/umd/index.min.js"></script>
+
+  <!-- Web3Modal v2 and WalletConnect v2 modal adapter (UMD builds) -->
+  <script src="https://unpkg.com/@web3modal/html@2.8.0/dist/index.umd.js"></script>
+  <script src="https://unpkg.com/@web3modal/walletconnect@2.8.0/dist/index.umd.js"></script>
+
+  <style>
+    /* --- CSS tomado de tu versión (mantén exactamente tu estilo) --- */
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family: 'Courier New', monospace; background: linear-gradient(135deg,#0a0a0a 0%,#1a1a2e 100%); color:#fff; overflow:hidden; }
+    #gameContainer { width:100vw; height:100vh; display:flex; flex-direction:column; }
+    /* ... (aquí va TODO tu CSS tal como lo tenías) ... */
+    /* Para reducir tamaño de este ejemplo, pongo los bloques principales */
+    #topHUD{background:linear-gradient(180deg,rgba(0,0,0,.95) 0%,rgba(0,0,0,.85)100%);padding:15px 30px;display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #ffd700;box-shadow:0 5px 30px rgba(255,215,0,0.3);z-index:100}
+    .wallet-btn{background:linear-gradient(135deg,#ffd700 0%,#ffed4e 100%);color:#000;border:none;padding:8px 20px;border-radius:20px;cursor:pointer;font-weight:bold}
+    /* El resto del CSS (tiles, panels, modal...) debe pegarse exactamente desde tu versión completa */
+  </style>
+</head>
+<body>
+  <!-- UI (HUD, mazmorra, paneles...) -->
+  <div id="gameContainer">
+    <div id="topHUD">
+      <div id="playerStats">
+        <div class="player-avatar">🧙</div>
+        <div class="stat-group">
+          <div class="stat-bar-container">
+            <span class="stat-label">❤️ Salud</span>
+            <div class="stat-bar">
+              <div class="stat-bar-fill hp-bar" id="hpBar" style="width:100%"></div>
+              <div class="stat-bar-text" id="hpText">100/100</div>
+            </div>
+          </div>
+          <div class="stat-inline">
+            <div>⚔️ ATK: <span id="atkValue">10</span></div>
+            <div>🛡️ DEF: <span id="defValue">5</span></div>
+            <div>🎯 Piso: <span id="floorValue">1</span></div>
+            <div>🧪 Pociones: <span id="potionValue">3</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="walletInfo">
+        <div class="wallet-balance">💰 <span id="usdtDisplay">0.00</span> USDT</div>
+        <div class="wallet-address" id="walletAddress">Conecta tu wallet</div>
+        <div class="network-indicator" id="networkIndicator" style="display:none;">Mainnet</div>
+        <button class="wallet-btn" onclick="game.openWalletModal()">💳 Gestionar Wallet</button>
+      </div>
+    </div>
+
+    <!-- main game area (resumido) -->
+    <div id="mainGameArea">
+      <div id="dungeonArea">
+        <div class="floor-indicator">🏰 Piso <span id="floorIndicator">1</span></div>
+        <div id="dungeonCanvas"><div id="dungeonGrid"></div></div>
+
+        <div id="combatOverlay" style="display:none;">
+          <!-- overlay combate -->
+        </div>
+      </div>
+
+      <div id="sidePanel">
+        <div id="inventoryPanel" class="panel">
+          <div class="panel-header"><span>📦</span><span>Inventario</span></div>
+          <div class="inventory-grid" id="inventoryGrid"></div>
+        </div>
+
+        <div id="shopPanel" class="panel">
+          <div class="panel-header"><span>🏪</span><span>Tienda</span></div>
+          <div id="shopItems"></div>
+        </div>
+
+        <div id="controlPanel" class="panel">
+          <div class="panel-header"><span>🎮</span><span>Controles</span></div>
+          <div class="control-buttons">
+            <button class="control-btn" onclick="game.explore()">🔍 Explorar</button>
+            <button class="control-btn btn-success" onclick="game.descendFloor()">⬇️ Bajar</button>
+            <button class="control-btn btn-warning" onclick="game.returnToTown()">🏠 Ciudad</button>
+            <button class="control-btn btn-danger" onclick="game.rest()">💤 Descansar</button>
+          </div>
+        </div>
+
+        <div id="eventLog" class="panel">
+          <div class="panel-header"><span>📜</span><span>Registro</span></div>
+          <div id="logEntries"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Wallet -->
+  <div id="walletModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.9);z-index:1000;justify-content:center;align-items:center;">
+    <div class="modal-content" style="max-width:640px;padding:30px;border-radius:16px;border:3px solid #ffd700;">
+      <div class="modal-title">💰 Gestión de Wallet Blockchain</div>
+
+      <div class="input-group">
+        <label>🌐 Selecciona tu Red</label>
+        <select id="networkSelect" onchange="game.updateNetworkInfo()">
+          <option value="ethereum">Ethereum (ERC-20) - Mainnet</option>
+          <option value="bsc">Binance Smart Chain (BEP-20)</option>
+          <option value="polygon">Polygon (MATIC)</option>
+          <option value="arbitrum">Arbitrum One</option>
+          <option value="optimism">Optimism</option>
+          <option value="goerli">🧪 Goerli Testnet (Pruebas)</option>
+          <option value="bsc-testnet">🧪 BSC Testnet (Pruebas)</option>
+        </select>
+      </div>
+
+      <div class="modal-info" id="networkInfo">
+        <div class="modal-info-title">ℹ️ Información de Red</div>
+        <div class="modal-info-text" id="networkInfoText">Selecciona una red para ver detalles</div>
+      </div>
+
+      <div class="input-group">
+        <label>💵 Cantidad USDT</label>
+        <input type="number" id="amountInput" placeholder="0.00" step="0.01" min="0" />
+      </div>
+
+      <div class="modal-info">
+        <div class="modal-info-title">💡 Información de Cuenta</div>
+        <div class="modal-info-text">
+          Balance en juego: <span id="modalBalance" style="color:#4ade80;font-weight:bold;">0.00 USDT</span><br>
+          <span style="font-size:11px;color:#888;">• Los retiros tienen una comisión de red del 2% (configurable en backend)</span><br>
+          <span style="font-size:11px;color:#888;">• Depósito mínimo: 1.00 USDT</span><br>
+          <span style="font-size:11px;color:#888;">• Retiro mínimo: 5.00 USDT</span>
+        </div>
+      </div>
+
+      <div id="walletStatus" style="margin:10px 0;padding:10px;border-radius:8px;background:rgba(255,255,255,0.04);color:#ffd700;font-size:13px;">
+        Estado: esperando acción del usuario
+      </div>
+
+      <div class="modal-buttons" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px;">
+        <button class="modal-btn btn-success" onclick="game.connectWallet()" id="connectBtn">🔗 Conectar (MetaMask)</button>
+        <button class="modal-btn btn-success" onclick="game.connectWalletConnect()" id="connectWCBtn">🔗 Conectar (WalletConnect)</button>
+        <button class="modal-btn btn-success" onclick="game.connectWeb3Modal()" id="connectW3MBtn">🔗 Abrir Web3Modal</button>
+      </div>
+
+      <div style="display:flex;gap:10px;margin-top:12px;">
+        <button class="modal-btn btn-success" onclick="game.depositUSDT()" id="depositBtn" disabled>📥 Depositar</button>
+        <button class="modal-btn btn-warning" onclick="game.withdrawUSDT()" id="withdrawBtn" disabled>📤 Retirar</button>
+        <button class="modal-btn btn-danger" onclick="game.closeWalletModal()">❌ Cerrar</button>
+      </div>
+
+      <div style="margin-top:12px;padding:12px;background:rgba(255,68,68,0.06);border:1px solid #ff4444;border-radius:8px;font-size:12px;">
+        <strong style="color:#ff4444;">⚠️ IMPORTANTE:</strong><br>
+        Esta versión usa contratos reales de USDT (mainnet/testnet según red). Para pruebas usa redes de prueba. Backend (API) debe correr en HTTPS.
+      </div>
+    </div>
+  </div>
+
+  <script>
+  /**
+   * CONFIG: reemplaza estos valores por los tuyos antes de desplegar
+   */
+  const WALLETCONNECT_PROJECT_ID = 'replace_with_project_id_if_you_have_one'; // <-- reemplaza aquí (WalletConnect v2)
+  const BACKEND_URL = 'https://your-backend.example'; // <-- tu backend (HTTPS obligatorio)
+
+  const USDT_CONTRACTS = {
+    ethereum: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    bsc: '0x55d398326f99059fF775485246999027B3197955',
+    polygon: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
+    arbitrum: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9',
+    optimism: '0x94b008aA00579c1307B0EF2c499aD98a8ce58e58',
+    goerli: '0x509Ee0d083DdF8AC028f2a56731412edD63223B9',
+    'bsc-testnet': '0x337610d27c682E347C9cD60BD4b3b107C9d34dDd'
+  };
+
+  const CHAIN_IDS = { ethereum:1, bsc:56, polygon:137, arbitrum:42161, optimism:10, goerli:5, 'bsc-testnet':97 };
+
+  const USDT_ABI = [
+    "function transfer(address to, uint256 amount) returns (bool)",
+    "function approve(address spender, uint256 amount) returns (bool)",
+    "function balanceOf(address owner) view returns (uint256)",
+    "function decimals() view returns (uint8)",
+    "function allowance(address owner, address spender) view returns (uint256)"
+  ];
+
+  // Debug logs
+  console.log('[debug] ethers:', typeof window.ethers);
+  console.log('[debug] WalletConnect v1 provider:', typeof window.WalletConnectProvider);
+  console.log('[debug] Web3Modal HTML:', typeof window.Web3ModalHtml);
+  console.log('[debug] Web3Modal WalletConnect adapter:', typeof window.Web3ModalWalletConnect);
+
+  let web3Modal = null;
+  let wcConnectorInstance = null;
+  let walletConnectProviderInstance = null; // v1 fallback
+
+  // Init Web3Modal v2 (if libs present)
+  try {
+    if (window.Web3ModalHtml && window.Web3ModalWalletConnect) {
+      const chains = [
+        { id: 1, name: 'Ethereum', rpc: ['https://rpc.ankr.com/eth'] },
+        { id: 56, name: 'BSC', rpc: ['https://bsc-dataseed.binance.org/'] },
+        { id: 137, name: 'Polygon', rpc: ['https://polygon-rpc.com/'] }
+      ];
+      const wcAdapter = window.Web3ModalWalletConnect.WalletConnect({
+        projectId: WALLETCONNECT_PROJECT_ID,
+        chains: chains.map(c => c.id),
+        metadata: {
+          name: 'Enchanted Cave',
+          description: 'DApp - The Enchanted Cave',
+          url: window.location.origin,
+          icons: []
+        }
+      });
+
+      web3Modal = window.Web3ModalHtml.Web3Modal({
+        projectId: WALLETCONNECT_PROJECT_ID,
+        themeMode: 'dark',
+        view: 'modal',
+        walletConnect: wcAdapter
+      });
+      console.log('[web3modal] created');
+    } else {
+      console.log('[web3modal] v2 libs not present; will fallback to v1 provider if available');
+    }
+  } catch (e) {
+    console.warn('[web3modal] init error', e);
+  }
+
+  /************************************************************************
+   * Juego + funciones de wallet (basadas en tus archivos subidos)
+   * - connectWallet -> in-page (MetaMask)
+   * - connectWalletConnect -> WalletConnect (v2 via Web3Modal si disponible, sino v1 fallback)
+   * - depositUSDT / withdrawUSDT -> usan BACKEND_URL endpoints
+   ************************************************************************/
+
+  const game = {
+    player: { floor:1, maxHp:100, hp:100, attack:10, defense:5, usdt:0, potions:3, position:{x:3,y:2} },
+    wallet: { address:null, provider:null, signer:null, network:'ethereum', chainId:null, connected:false },
+
+    openWalletModal(){ document.getElementById('walletModal').style.display='flex'; document.getElementById('modalBalance').textContent=(this.player.usdt||0).toFixed(2); this._setWalletStatus('Abre MetaMask o WalletConnect según tu preferencia'); },
+    closeWalletModal(){ document.getElementById('walletModal').style.display='none'; },
+
+    _setWalletStatus(msg, isError=false){
+      const el=document.getElementById('walletStatus'); if(el) el.textContent='Estado: '+msg;
+      if(isError) console.warn('[wallet status]', msg); else console.log('[wallet status]', msg);
+    },
+
+    updateNetworkInfo(){
+      const v = document.getElementById('networkSelect').value;
+      const txt = `${v} (chainId=${CHAIN_IDS[v]||'?'})`;
+      const el = document.getElementById('networkInfoText');
+      if(el) el.textContent = `Red seleccionada: ${txt}`;
+    },
+
+    async connectWeb3Modal(){
+      // Abre Web3Modal (v2) si está configurado
+      try {
+        if(!web3Modal) throw new Error('Web3Modal v2 no inicializado (revisa WALLETCONNECT_PROJECT_ID)');
+        this._setWalletStatus('Abriendo Web3Modal...');
+        const controller = await web3Modal.openModal();
+        // web3Modal.openModal() returns a controller with provider info depending on implementation
+        // Para simplicidad, aconsejamos usar connectWalletConnect() que maneja tanto v2 como v1
+        this._setWalletStatus('Web3Modal abierto (usa botón WalletConnect para reconectar si es necesario).');
+      } catch (err) {
+        console.error('[connectWeb3Modal] error', err);
+        this._setWalletStatus(err.message||String(err), true);
+        alert('Error abriendo Web3Modal: ' + (err.message || err));
+      }
+    },
+
+    async connectWallet(){
+      // In-page wallets (MetaMask)
+      const connectBtn = document.getElementById('connectBtn');
+      connectBtn.disabled = true;
+      connectBtn.innerHTML = '<span class="loading-spinner"></span> Conectando.';
+      this._setWalletStatus('Intentando conectar MetaMask.');
+
+      try {
+        if (typeof window.ethereum === 'undefined') throw new Error('MetaMask u otra wallet in-page no detectada');
+        await window.ethereum.request({ method: 'eth_requestAccounts' });
+        const provider = new ethers.providers.Web3Provider(window.ethereum);
+        const signer = provider.getSigner();
+        const address = await signer.getAddress();
+        const network = await provider.getNetwork();
+
+        this.wallet.address = address;
+        this.wallet.provider = provider;
+        this.wallet.signer = signer;
+        this.wallet.chainId = network.chainId;
+        this.wallet.connected = true;
+        this.wallet.network = network.name || this.wallet.network;
+
+        document.getElementById('walletAddress').textContent = address.substring(0,10) + '.' + address.slice(-8);
+        const ni = document.getElementById('networkIndicator'); ni.style.display='block'; ni.textContent = network.name;
+        document.getElementById('depositBtn').disabled = false;
+        document.getElementById('withdrawBtn').disabled = false;
+
+        localStorage.setItem('wallet_address', address);
+        localStorage.setItem('wallet_type', 'inpage');
+
+        this._setWalletStatus('Conectado ' + address.substring(0,10) + '. (' + network.name + ')');
+        await this.loadGameBalance();
+        alert('MetaMask conectada: ' + address + '\nRed: ' + network.name);
+      } catch (err) {
+        console.error('[connectWallet] error', err);
+        this._setWalletStatus(err.message || String(err), true);
+        alert('Error al conectar MetaMask: ' + (err.message || err));
+      } finally {
+        connectBtn.disabled = false;
+        connectBtn.innerHTML = '🔗 Conectar (MetaMask)';
+      }
+    },
+
+    async connectWalletConnect(){
+      // Maneja WalletConnect: intenta Web3Modal v2 (si está inicializado y con projectId), sino fallback a WalletConnect v1 provider.
+      const connectWCBtn = document.getElementById('connectWCBtn');
+      connectWCBtn.disabled = true;
+      connectWCBtn.innerHTML = '<span class="loading-spinner"></span> Conectando.';
+      this._setWalletStatus('Intentando conectar WalletConnect (abrirá un QR o deep link).');
+
+      try {
+        // Primero, si web3Modal(v2) está disponible, abrirlo y solicitar walletconnect via adapter
+        if (web3Modal) {
+          // En implementaciones UMD, la apertura concreta depende del wrapper; si la openModal no expone provider,
+          // recomendamos usar el botón "Abrir Web3Modal" o usar el fallback v1 si no funciona.
+          this._setWalletStatus('Web3Modal v2 disponible: intenta usar Web3Modal (si no funciona, usa fallback WalletConnect v1).');
+          // Some Web3Modal controllers return a provider; trying a convenient approach:
+          try {
+            const controller = await web3Modal.openModal();
+            // If openModal returns controller, you need to await selection; for robustness, fallback below
+            console.log('[web3modal] controller', controller);
+          } catch(e) {
+            console.log('[web3modal] openModal failed, fallback to v1', e);
+          }
+        }
+
+        // Fallback robusto: WalletConnect v1 provider (works with many TrustWallet mobile deep links)
+        const WC = window.WalletConnectProvider || window.WalletConnect;
+        if (!WC) throw new Error('WalletConnect lib no cargada. Revisa Network tab para el CDN.');
+
+        const providerOptions = {
+            rpc: {
+                1: "https://rpc.ankr.com/eth",
+                56: "https://bsc-dataseed.binance.org/",
+                137: "https://polygon-rpc.com/",
+                42161: "https://arb1.arbitrum.io/rpc",
+                10: "https://mainnet.optimism.io",
+                5: "https://rpc.ankr.com/eth_goerli",
+                97: "https://data-seed-prebsc-1-s1.binance.org:8545/"
+            },
+            qrcode: true
+        };
+
+        console.log('[debug] creating WalletConnect provider instance (v1 fallback)');
+        walletConnectProviderInstance = (WC.default ? new WC.default(providerOptions) : new WC(providerOptions));
+        console.log('[debug] walletConnectProviderInstance created', walletConnectProviderInstance);
+
+        this._setWalletStatus('Abriendo QR / deep link.');
+        await walletConnectProviderInstance.enable();
+        console.log('[debug] walletConnectProviderInstance enabled');
+
+        const provider = new ethers.providers.Web3Provider(walletConnectProviderInstance);
+        const signer = provider.getSigner();
+        const address = await signer.getAddress();
+        const network = await provider.getNetwork();
+
+        this.wallet.address = address;
+        this.wallet.provider = provider;
+        this.wallet.signer = signer;
+        this.wallet.chainId = network.chainId;
+        this.wallet.connected = true;
+        this.wallet.network = network.name || this.wallet.network;
+
+        document.getElementById('walletAddress').textContent = address.substring(0,10) + '.' + address.slice(-8);
+        const ni = document.getElementById('networkIndicator'); ni.style.display='block'; ni.textContent = network.name;
+        document.getElementById('depositBtn').disabled = false;
+        document.getElementById('withdrawBtn').disabled = false;
+
+        localStorage.setItem('wallet_address', address);
+        localStorage.setItem('wallet_type', 'walletconnect');
+
+        this._setWalletStatus(`WalletConnect conectado ${address.substring(0,10)}. (${network.name})`);
+        await this.loadGameBalance();
+
+        // Eventos (chain/accounts/disconnect)
+        if (walletConnectProviderInstance.on) {
+            walletConnectProviderInstance.on('chainChanged', (chainId) => {
+                const cid = (typeof chainId === 'string' && chainId.startsWith('0x')) ? parseInt(chainId,16) : parseInt(chainId);
+                this.wallet.chainId = cid;
+                this._setWalletStatus('chainChanged: ' + cid);
+                console.log('[wc] chainChanged', chainId);
+            });
+            walletConnectProviderInstance.on('accountsChanged', (accounts) => {
+                console.log('[wc] accountsChanged', accounts);
+                if (!accounts || accounts.length === 0) {
+                    this._wcDisconnectCleanup();
+                    this._setWalletStatus('Cuenta desconectada (WalletConnect)', true);
+                } else {
+                    this.wallet.address = accounts[0];
+                    document.getElementById('walletAddress').textContent = accounts[0].substring(0,10)+'.'+accounts[0].slice(-8);
+                    this._setWalletStatus('Cuenta cambiada (WalletConnect)');
+                }
+            });
+            walletConnectProviderInstance.on('disconnect', (code, reason) => {
+                console.log('[wc] disconnect', code, reason);
+                this._wcDisconnectCleanup();
+                this._setWalletStatus('WalletConnect desconectado', true);
+            });
+        }
+
+        alert(`WalletConnect conectada: ${address}\nRed: ${network.name}`);
+      } catch (err) {
+        console.error('[connectWalletConnect] error', err);
+        this._setWalletStatus(err.message || String(err), true);
+        alert('Error al conectar WalletConnect: ' + (err.message || err));
+      } finally {
+        connectWCBtn.disabled = false;
+        connectWCBtn.innerHTML = '🔗 Conectar (WalletConnect)';
+      }
+    },
+
+    _wcDisconnectCleanup(){
+      try { if (walletConnectProviderInstance && walletConnectProviderInstance.disconnect) walletConnectProviderInstance.disconnect(); } catch(e){ console.warn('[wc cleanup] error', e); }
+      walletConnectProviderInstance = null;
+      this.wallet = { address:null, provider:null, signer:null, network:'ethereum', chainId:null, connected:false };
+      localStorage.removeItem('wallet_address');
+      localStorage.removeItem('wallet_type');
+      document.getElementById('walletAddress').textContent = 'Conecta tu wallet';
+      const ni = document.getElementById('networkIndicator'); ni.style.display='none';
+      document.getElementById('depositBtn').disabled = true;
+      document.getElementById('withdrawBtn').disabled = true;
+      this.updateUI();
+    },
+
+    async loadGameBalance(){
+      try {
+        if (!this.wallet.address) return;
+        this._setWalletStatus('Cargando balance desde backend.');
+        const response = await fetch(`${BACKEND_URL}/api/balance/${this.wallet.address}`);
+        const data = await response.json();
+        if (data && data.success) {
+          this.player.usdt = parseFloat(data.balance);
+          this.updateUI();
+          this._setWalletStatus(`Balance cargado: ${data.balance} USDT`);
+        } else {
+          this._setWalletStatus('Backend no devolvió balance válido', true);
+        }
+      } catch (err) {
+        console.error('[loadGameBalance] error', err);
+        this._setWalletStatus('No se pudo cargar el balance del servidor', true);
+      }
+    },
+
+    async depositUSDT(){
+      if (!this.wallet.connected) { alert('Primero conecta tu wallet'); return; }
+      const amount = parseFloat(document.getElementById('amountInput').value);
+      if (!amount || amount <= 0 || amount < 1) { alert('Depósito mínimo: 1.00 USDT'); return; }
+
+      const depositBtn = document.getElementById('depositBtn');
+      depositBtn.disabled = true;
+      depositBtn.innerHTML = '<span class="loading-spinner"></span> Procesando.';
+      this._setWalletStatus('Preparando depósito.');
+
+      try {
+        const selectedNetwork = document.getElementById('networkSelect').value;
+        const usdtAddress = USDT_CONTRACTS[selectedNetwork];
+        if (!usdtAddress) throw new Error('Red no soportada');
+
+        // Verificar chainId
+        const expectedChainId = CHAIN_IDS[selectedNetwork];
+        if (this.wallet.chainId !== expectedChainId) {
+          throw new Error(`Por favor cambia a la red ${selectedNetwork} en tu wallet`);
+        }
+
+        // Crear contrato USDT y transferir al wallet del juego
+        const usdtContract = new ethers.Contract(usdtAddress, USDT_ABI, this.wallet.signer);
+        const decimals = await usdtContract.decimals();
+        const amountInUnits = ethers.utils.parseUnits(amount.toString(), decimals);
+
+        // Pedir al backend la dirección del juego
+        const configResponse = await fetch(`${BACKEND_URL}/api/config`);
+        const config = await configResponse.json();
+        const GAME_WALLET = config.gameWallet;
+        if (!GAME_WALLET) throw new Error('Game wallet no configurado en backend');
+
+        this._setWalletStatus('Esperando firma de transacción...');
+        const tx = await usdtContract.transfer(GAME_WALLET, amountInUnits);
+        this._setWalletStatus(`Transacción enviada: ${tx.hash}. Esperando confirmación...`);
+        await tx.wait();
+        this._setWalletStatus('Depósito confirmado en blockchain.');
+
+        // Informar al backend para acreditar en juego
+        await fetch(`${BACKEND_URL}/api/deposit`, {
+          method: 'POST',
+          headers:{ 'Content-Type':'application/json' },
+          body: JSON.stringify({ txHash: tx.hash, from: this.wallet.address, network: selectedNetwork, amount })
+        });
+
+        // Recargar balance de juego
+        await this.loadGameBalance();
+        alert('Depósito completado y notificado al backend.');
+      } catch (err) {
+        console.error('[depositUSDT] error', err);
+        alert('Error al depositar: ' + (err.message || err));
+        this._setWalletStatus(err.message || String(err), true);
+      } finally {
+        depositBtn.disabled = false;
+        depositBtn.innerHTML = '📥 Depositar';
+      }
+    },
+
+    async withdrawUSDT(){
+      // Retira desde el backend (backend crea y firma la transacción desde GAME_WALLET)
+      if (!this.wallet.connected) { alert('Primero conecta tu wallet'); return; }
+      const amount = parseFloat(document.getElementById('amountInput').value);
+      if (!amount || amount <= 0 || amount < 5) { alert('Retiro mínimo: 5.00 USDT'); return; }
+
+      const withdrawBtn = document.getElementById('withdrawBtn');
+      withdrawBtn.disabled = true;
+      withdrawBtn.innerHTML = '<span class="loading-spinner"></span> Procesando.';
+      this._setWalletStatus('Solicitando retiro al backend.');
+
+      try {
+        // Para seguridad, backend debe validar saldo del usuario y crear la transacción on-chain desde GAME_WALLET.
+        const payload = { to: this.wallet.address, amount, network: document.getElementById('networkSelect').value };
+        const resp = await fetch(`${BACKEND_URL}/api/withdraw`, {
+          method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (!data || !data.success) throw new Error(data?.message || 'Backend error en withdraw');
+
+        this._setWalletStatus(`Retiro iniciado. Tx: ${data.txHash || 'pendiente'}`);
+        alert('Retiro solicitado. Verifica la transacción en el historial blockchain.');
+        await this.loadGameBalance();
+      } catch (err) {
+        console.error('[withdrawUSDT] error', err);
+        alert('Error al solicitar retiro: ' + (err.message || err));
+        this._setWalletStatus(err.message || String(err), true);
+      } finally {
+        withdrawBtn.disabled = false;
+        withdrawBtn.innerHTML = '📤 Retirar';
+      }
+    },
+
+    updateUI(){
+      // Actualiza balance visual etc.
+      document.getElementById('usdtDisplay').textContent = (this.player.usdt||0).toFixed(2);
+    },
+
+    // placeholder game methods
+    explore(){ this.log('Explorando...','system'); },
+    descendFloor(){ this.log('Bajando piso...','system'); },
+    returnToTown(){ this.log('Volviendo a la ciudad...','system'); },
+    rest(){ this.log('Descansando...','system'); },
+
+    log(msg, type='system'){
+      try{
+        const logDiv = document.getElementById('logEntries');
+        const el = document.createElement('div');
+        el.className = 'log-entry';
+        el.textContent = (new Date()).toLocaleTimeString() + ' — ' + msg;
+        logDiv.insertBefore(el, logDiv.firstChild);
+      }catch(e){ console.warn('log error',e); }
+    }
+  };
+
+  // Init
+  window.addEventListener('load', ()=>{ console.log('[init] page loaded'); game.updateNetworkInfo(); game.updateUI(); try{ const saved = localStorage.getItem('wallet_address'); if(saved) console.log('Sesión previa detectada'); }catch(e){} });
+
+  // Expose for buttons
+  window.game = game;
+  </script>
+</body>
+</html>
